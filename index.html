@@ -195,7 +195,7 @@ function load(){
   try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.books)return d;}catch(e){}
   return {books:[],settings:{disguise:true,hideCovers:true,hidePlatform:true}};
 }
-function save(){localStorage.setItem(KEY,JSON.stringify(db));}
+function save(){localStorage.setItem(KEY,JSON.stringify(db));if(typeof syncPush==='function')syncPush();}
 const S=()=>db.settings;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -294,6 +294,10 @@ function renderSet(){
     <p class="note">세 가지를 모두 켜면 서재가 일반 독서 기록 앱처럼 보여요. 책 상세 화면에서만 실제 정보를 확인할 수 있어요.</p>
     <h2>알림</h2>
     <div class="list">
+      <div class="row"><div class="grow"><b>연재일 알림 받기</b><small>연재 요일에 "오늘 새로 나온 장이 N권 있어요" 알림이 와요. 작품 이름은 알림에 나오지 않아요</small></div>${sw('sPush',!!S().push)}</div>
+      <div class="row ${S().push?'':'hidden'}" id="pushOpts"><div class="grow"><b>알림 시간</b></div>
+        <select id="sHour" style="border:1px solid var(--line);border-radius:8px;padding:6px 8px;background:#fff">${Array.from({length:24},(_,h)=>`<option value="${h}" ${(S().pushHour??9)===h?'selected':''}>${h<12?'오전':'오후'} ${h%12||12}시</option>`).join('')}</select>
+        <button class="btn ghost" id="bTest" style="padding:8px 10px">테스트</button></div>
       <div class="row"><div class="grow"><b>앱 아이콘에 숫자 표시</b><small>오늘 연재인데 아직 안 읽은 책 수를 아이콘에 보여줘요</small></div>${sw('sBadge',S().badge!==false)}</div>
     </div>
     <p class="note">${'setAppBadge' in navigator?(('Notification' in window&&Notification.permission==='default')?'아이폰은 알림 허용이 필요해요. 스위치를 껐다가 다시 켜면 허용 창이 떠요. ':'')+'숫자는 앱을 열거나 닫을 때 바뀌어요. 이어서 읽기를 누르거나 읽은 장을 올리면 숫자가 줄어요.':'이 기기·브라우저는 아이콘 숫자를 지원하지 않아요. (아이폰은 홈 화면에 설치한 앱에서 돼요)'}</p>
@@ -310,6 +314,12 @@ function renderSet(){
   `;
   const bind=(id,k)=>el.querySelector('#'+id).onchange=e=>{S()[k]=e.target.checked;save();toast('설정을 바꿨어요');};
   el.querySelector('#bTut').onclick=()=>showTutorial();
+  el.querySelector('#sPush').onchange=async e=>{
+    const ok=e.target.checked?await enablePush():(await disablePush(),false);
+    e.target.checked=ok;el.querySelector('#pushOpts').classList.toggle('hidden',!ok);
+  };
+  el.querySelector('#sHour').onchange=e=>{S().pushHour=+e.target.value;save();toast('알림 시간을 바꿨어요');};
+  el.querySelector('#bTest').onclick=testPush;
   bind('sDis','disguise');
   el.querySelector('#sBadge').onchange=async e=>{
     S().badge=e.target.checked;save();
@@ -379,7 +389,8 @@ function openEdit(id,pre){
     <div class="field ac"><label>제목 <small>· 몇 글자만 쳐도 목록이 떠요</small></label><input type="text" id="fTitle" value="${esc(b.title)}" placeholder="작품 제목" autocomplete="off"><div class="sug hidden" id="fSug"></div></div>
     <div class="field"><label>작품 링크 <small>· '이어서 읽기'를 누르면 열려요</small></label><input type="url" id="fUrl" value="${esc(b.url)}" placeholder="https://"></div>
     <div class="field"><label>상태</label><div class="seg" id="fSt">${Object.entries(STATUS).map(([k,v])=>`<button data-k="${k}" class="${st===k?'on':''}">${v}</button>`).join('')}</div></div>
-    <div class="field"><label>연재 요일 <small>· 그날 홈에 '새로 나온 장'으로 떠요</small></label><div class="seg" id="fDays">${DAYS.map((d,i)=>`<button data-i="${i}" class="${days.includes(i)?'on':''}">${d}</button>`).join('')}</div></div>
+    <div class="field"><label>연재 요일 <small>· 그날 홈에 '새로 나온 장'으로 떠요</small></label><div class="seg" id="fDays">${DAYS.map((d,i)=>`<button data-i="${i}" class="${days.includes(i)?'on':''}">${d}</button>`).join('')}</div>
+      <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:400;font-size:13px"><input type="checkbox" id="fNotify" ${b.notify!==false?'checked':''}> 이 책 연재일 알림 받기</label></div>
     <details class="more" ${id?'open':''}><summary>더 입력하기 <small>별칭 · 저자 · 읽은 장 · 표지 · 태그 · 메모</small></summary>
     <div class="field"><label>별칭 <small>· 서재에 대신 보여줄 이름 (예: 경영학 원론)</small></label><input type="text" id="fAlias" value="${esc(b.alias)}" placeholder="비워두면 제목 그대로"></div>
     <div class="field"><label>저자</label><input type="text" id="fAuthor" value="${esc(b.author)}"></div>
@@ -408,7 +419,7 @@ function openEdit(id,pre){
       platform:document.getElementById('fPlat').value,url,status:st,days:days.sort(),
       lastEp:+document.getElementById('fEp').value||0,cover:draftCover,
       tags:document.getElementById('fTags').value.split(',').map(s=>s.trim()).filter(Boolean),
-      memo:document.getElementById('fMemo').value.trim()};
+      memo:document.getElementById('fMemo').value.trim(),notify:document.getElementById('fNotify').checked};
     if(id)Object.assign(b,data);else db.books.push({id:uid(),createdAt:Date.now(),...data});
     save();closeSheet();render();toast(id?'저장했어요':'서재에 등록했어요');
   };
@@ -489,6 +500,49 @@ function setupPaste(){
 }
 
 /* 표지: 작게 줄여서 저장 */
+/* 연재일 알림 (알림 서버) — 서버에는 요일별 '권 수'만 보내요 */
+const PUSH_URL='https://maeum-push.maeum-push.workers.dev';
+const pushCounts=()=>DAYS.map((_,d)=>db.books.filter(b=>b.status==='reading'&&b.notify!==false&&(b.days||[]).includes(d)).length);
+const b64ToBytes=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0));};
+async function pushSub(){if(!('serviceWorker' in navigator))return null;const r=await navigator.serviceWorker.ready;return r.pushManager.getSubscription();}
+let _syncT;
+function syncPush(force){
+  if(!S().push)return;clearTimeout(_syncT);
+  _syncT=setTimeout(async()=>{
+    try{const sub=await pushSub();if(!sub)return;
+      const body={sub:sub.toJSON(),counts:pushCounts(),hour:S().pushHour??9,tz:Intl.DateTimeFormat().resolvedOptions().timeZone};
+      const sig=JSON.stringify(body);if(!force&&localStorage.getItem('myangsik.pushsig')===sig)return;
+      const r=await fetch(PUSH_URL+'/sync',{method:'POST',headers:{'Content-Type':'application/json'},body:sig});
+      if(r.ok)localStorage.setItem('myangsik.pushsig',sig);
+    }catch(e){}
+  },600);
+}
+async function enablePush(){
+  const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+  if(!('PushManager' in window)||!('serviceWorker' in navigator)){toast(/iPhone|iPad/.test(navigator.userAgent)&&!standalone?'홈 화면에 설치한 앱에서 켤 수 있어요':'이 기기에서는 알림을 지원하지 않아요');return false;}
+  try{
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted'){toast('알림이 허용되지 않았어요. 폰 설정에서 허용해 주세요');return false;}
+    const {key}=await (await fetch(PUSH_URL+'/vapid')).json();
+    const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub)sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64ToBytes(key)});
+    S().push=true;S().pushHour=S().pushHour??9;localStorage.setItem(KEY,JSON.stringify(db));
+    syncPush(true);toast('연재일 알림을 켰어요');return true;
+  }catch(e){toast('알림을 켜지 못했어요. 잠시 후 다시 해주세요');return false;}
+}
+async function disablePush(){
+  S().push=false;localStorage.setItem(KEY,JSON.stringify(db));localStorage.removeItem('myangsik.pushsig');
+  try{const sub=await pushSub();if(sub){fetch(PUSH_URL+'/unsubscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:sub.endpoint})}).catch(()=>{});await sub.unsubscribe();}}catch(e){}
+  toast('연재일 알림을 껐어요');
+}
+async function testPush(){
+  try{const sub=await pushSub();if(!sub){toast('알림을 먼저 켜주세요');return;}
+    const r=await fetch(PUSH_URL+'/test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sub:sub.toJSON(),count:db.books.filter(isToday).length||1})});
+    toast((await r.json()).ok?'테스트 알림을 보냈어요':'보내지 못했어요');
+  }catch(e){toast('보내지 못했어요');}
+}
+
 /* 처음 실행 안내 */
 const TUT=[
   ['📖','마음의 양식에 오신 걸 환영해요','보고 있는 작품을 한곳에 정리하는 나만의 독서 기록장이에요. 겉보기는 평범한 독서 앱이라 안심하고 쓸 수 있어요.'],
@@ -591,6 +645,7 @@ document.querySelector('main').addEventListener('click',e=>{const b=e.target.clo
 
 render();
 if(!S().tutorialDone)showTutorial();
+if(new URLSearchParams(location.search).get('v')==='today'){history.replaceState(null,'',location.pathname);view='shelf';shelfFilter='today';render();}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')render();else updateBadge();});
 /* 안드로이드 공유 메뉴로 들어온 경우 */
 (()=>{const q=new URLSearchParams(location.search);if(!['title','text','url'].some(k=>q.get(k)))return;
