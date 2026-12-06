@@ -113,6 +113,15 @@ h2 small{font-weight:400;color:var(--sub);font-size:13px;margin-left:6px}
 .sug button:hover{background:var(--bg)}
 .sug b{display:block;font-size:14px}
 .sug small{color:var(--sub);font-size:12px}
+.paste{background:var(--accent-soft);border-radius:12px;padding:12px;margin-bottom:14px}
+.paste .btn{width:100%}
+.paste input{width:100%;margin-top:8px;border:1px dashed #9db4e6;border-radius:10px;padding:9px 12px;background:#fff;outline:0}
+details.more{border-top:1px solid var(--line);margin:4px 0 14px;padding-top:12px}
+details.more summary{cursor:pointer;font-weight:700;font-size:14px;margin-bottom:12px;list-style:none}
+details.more summary::-webkit-details-marker{display:none}
+details.more summary:before{content:'＋ ';color:var(--accent)}
+details.more[open] summary:before{content:'－ '}
+details.more summary small{font-weight:400;color:var(--sub);font-size:12px;margin-left:4px}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(29,33,41,.92);color:#fff;padding:10px 16px;border-radius:20px;font-size:13px;z-index:40;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 .hidden{display:none!important}
@@ -150,7 +159,7 @@ h2 small{font-weight:400;color:var(--sub);font-size:13px;margin-left:6px}
 
 <script>
 const KEY='myangsik.v1';
-const PLATFORMS=['레진','리디','봄툰','탑툰','미스터블루','카카오페이지','네이버시리즈','피너툰','투믹스','기타'];
+const PLATFORMS=['레진','리디','봄툰','탑툰','미스터블루','카카오페이지','네이버시리즈','큐툰','무툰','애니툰','미툰','피너툰','투믹스','기타'];
 const STATUS={reading:'읽는 중',wish:'읽고 싶은 책',done:'완독',drop:'잠시 덮음'};
 const DAYS=['일','월','화','수','목','금','토'];
 const PALETTE=['#3b4a6b','#5b3a4a','#2f5d50','#6b4f2f','#44406b','#2d4f6b','#6b2f3a','#4a5a2f','#3a3a3a','#5a4a6b'];
@@ -311,29 +320,35 @@ function openDetail(id){
 }
 
 let draftCover=null;
-function openEdit(id){
-  const b=id?db.books.find(x=>x.id===id):{status:'reading',days:[],tags:[]};
+function openEdit(id,pre){
+  const b=id?db.books.find(x=>x.id===id):{status:'reading',days:[],tags:[],...(pre||{})};
   draftCover=b.cover||null;
   let st=b.status, days=[...(b.days||[])];
   openSheet(`
     <h3>${id?'책 정보 수정':'새 책 등록'}</h3>
+    ${id?'':`<div class="paste"><button class="btn" id="pBtn">📋 복사한 내용 붙여넣기</button>
+      <input type="text" id="pTxt" placeholder="또는 공유 문구·링크를 여기에 붙여넣기">
+      <p class="note" style="margin:6px 0 0">작품 앱에서 공유 → 복사한 뒤 누르면 구매처·제목·링크가 채워져요.</p></div>`}
     <div class="field"><label>구매처</label><select id="fPlat">${PLATFORMS.map(p=>`<option ${b.platform===p?'selected':''}>${p}</option>`).join('')}</select></div>
     <div class="field ac"><label>제목 <small>· 몇 글자만 쳐도 목록이 떠요</small></label><input type="text" id="fTitle" value="${esc(b.title)}" placeholder="작품 제목" autocomplete="off"><div class="sug hidden" id="fSug"></div></div>
-    <div class="field"><label>별칭 <small>· 서재에 대신 보여줄 이름 (예: 경영학 원론)</small></label><input type="text" id="fAlias" value="${esc(b.alias)}" placeholder="비워두면 제목 그대로"></div>
-    <div class="field"><label>저자 <small>· 선택</small></label><input type="text" id="fAuthor" value="${esc(b.author)}"></div>
     <div class="field"><label>작품 링크 <small>· '이어서 읽기'를 누르면 열려요</small></label><input type="url" id="fUrl" value="${esc(b.url)}" placeholder="https://"></div>
     <div class="field"><label>상태</label><div class="seg" id="fSt">${Object.entries(STATUS).map(([k,v])=>`<button data-k="${k}" class="${st===k?'on':''}">${v}</button>`).join('')}</div></div>
     <div class="field"><label>연재 요일 <small>· 그날 홈에 '새로 나온 장'으로 떠요</small></label><div class="seg" id="fDays">${DAYS.map((d,i)=>`<button data-i="${i}" class="${days.includes(i)?'on':''}">${d}</button>`).join('')}</div></div>
+    <details class="more" ${id?'open':''}><summary>더 입력하기 <small>별칭 · 저자 · 읽은 장 · 표지 · 태그 · 메모</small></summary>
+    <div class="field"><label>별칭 <small>· 서재에 대신 보여줄 이름 (예: 경영학 원론)</small></label><input type="text" id="fAlias" value="${esc(b.alias)}" placeholder="비워두면 제목 그대로"></div>
+    <div class="field"><label>저자</label><input type="text" id="fAuthor" value="${esc(b.author)}"></div>
     <div class="field"><label>읽은 장 수</label><input type="number" id="fEp" min="0" value="${b.lastEp||''}" placeholder="0"></div>
     <div class="field"><label>표지 <small>· 기본 표지 사용 중에는 서재에 안 보여요</small></label>
       <div class="coverpick"><div id="cvPrev">${draftCover?`<div class="cover"><img src="${draftCover}"></div>`:'<div class="cover" style="background:#eee"></div>'}</div>
       <div><button class="btn ghost" id="cvPick">사진 선택</button> ${draftCover?'<button class="btn ghost" id="cvDel">삭제</button>':''}</div></div></div>
     <div class="field"><label>태그 <small>· 쉼표로 구분</small></label><input type="text" id="fTags" value="${esc((b.tags||[]).join(', '))}" placeholder="예: 오피스물, 다정공"></div>
     <div class="field"><label>메모</label><textarea id="fMemo" rows="3">${esc(b.memo)}</textarea></div>
+    </details>
     <button class="btn block" id="fSave">${id?'저장':'서재에 등록'}</button>
     ${id?'<button class="btn danger block" id="fDel" style="margin-top:8px">서재에서 삭제</button>':''}
   `);
   setupSuggest();
+  setupPaste();
   document.querySelectorAll('#fSt button').forEach(x=>x.onclick=()=>{st=x.dataset.k;document.querySelectorAll('#fSt button').forEach(y=>y.classList.toggle('on',y===x));});
   document.querySelectorAll('#fDays button').forEach(x=>x.onclick=()=>{const i=+x.dataset.i;days=days.includes(i)?days.filter(d=>d!==i):[...days,i];x.classList.toggle('on');});
   document.getElementById('cvPick').onclick=()=>document.getElementById('fileCover').click();
@@ -387,6 +402,46 @@ function setupSuggest(){
   ti.onblur=()=>setTimeout(()=>box.classList.add('hidden'),150);
 }
 
+/* 붙여넣기 → 구매처/제목/링크 자동 채우기 */
+const DOMAINS=[['ridi','리디'],['lezhin','레진'],['bomtoon','봄툰'],['toptoon','탑툰'],['mrblue','미스터블루'],
+  ['kakao','카카오페이지'],['naver','네이버시리즈'],['qtoon','큐툰'],['mootoon','무툰'],['anytoon','애니툰'],
+  ['metoon','미툰'],['peanutoon','피너툰'],['toomics','투믹스']];
+const PNAMES=['리디북스','리디','레진코믹스','레진','봄툰','탑툰','미스터블루','카카오페이지','카카오웹툰','네이버 시리즈','네이버시리즈','네이버웹툰','네이버 웹툰','큐툰','무툰','애니툰','미툰','피너툰','투믹스'];
+function parseShared(raw){
+  const text=String(raw||'');
+  const m=text.match(/https?:\/\/[^\s"'<>]+/i);
+  const url=m?m[0].replace(/[).,]+$/,''):'';
+  let platform='';
+  if(url){const host=(()=>{try{return new URL(url).hostname}catch(e){return ''}})();const d=DOMAINS.find(([k])=>host.includes(k));if(d)platform=d[1];}
+  let t=text.replace(/https?:\/\/[^\s]+/gi,' ');
+  t=t.replace(/[\[【<「『(（][^\]】>」』)）]{0,15}[\]】>」』)）]/g,m=>PNAMES.some(n=>m.includes(n))||/웹툰|만화|소설|추천|공유/.test(m)?' ':m);
+  PNAMES.forEach(n=>{t=t.split(n+'에서').join(' ');});
+  t=t.replace(/(지금|바로|무료로)?\s*(보러\s*가기|감상하기|읽어\s*보세요|확인해\s*보세요|추천합니다|추천해요|함께 봐요|보기)[!.~]*/g,' ');
+  let line=t.split(/\n/).map(x=>x.trim()).find(x=>x.length>0)||'';
+  line=line.replace(/\s*[-|｜:·]\s*(?:리디북스|리디|레진코믹스|레진|봄툰|탑툰|미스터블루|카카오페이지|카카오웹툰|네이버 ?시리즈|네이버 ?웹툰|큐툰|무툰|애니툰|미툰|피너툰|투믹스).*$/,'');
+  PNAMES.forEach(n=>{if(line.endsWith(n))line=line.slice(0,-n.length);});
+  line=line.replace(/^["'“”‘’『「《〈\s]+|["'“”‘’』」》〉\s\-|:·]+$/g,'').replace(/\s+/g,' ').trim();
+  if(line.length>60)line='';
+  const hit=line&&CATALOG.find(c=>norm(c.title)===norm(line));
+  return {url,platform:platform||(hit&&hit.platform)||'',title:line,author:hit&&hit.author||''};
+}
+function applyParsed(p){
+  if(p.platform&&PLATFORMS.includes(p.platform))document.getElementById('fPlat').value=p.platform;
+  if(p.title)document.getElementById('fTitle').value=p.title;
+  if(p.url)document.getElementById('fUrl').value=p.url;
+  const au=document.getElementById('fAuthor');if(p.author&&!au.value)au.value=p.author;
+  const got=[p.platform&&'구매처',p.title&&'제목',p.url&&'링크'].filter(Boolean);
+  toast(got.length?`${got.join('·')}을 채웠어요${p.title?'':' · 제목만 입력해 주세요'}`:'알아볼 수 있는 내용이 없어요');
+}
+function setupPaste(){
+  const btn=document.getElementById('pBtn'),txt=document.getElementById('pTxt');if(!btn)return;
+  btn.onclick=async()=>{
+    try{const v=await navigator.clipboard.readText();if(v){applyParsed(parseShared(v));return;}}catch(e){}
+    txt.focus();toast('아래 칸을 길게 눌러 붙여넣어 주세요');
+  };
+  txt.oninput=()=>{if(txt.value.trim()){applyParsed(parseShared(txt.value));txt.value='';}};
+}
+
 /* 표지: 작게 줄여서 저장 */
 document.getElementById('fileCover').onchange=e=>{
   const f=e.target.files[0];if(!f)return;
@@ -424,6 +479,14 @@ document.getElementById('btnAddTop').onclick=()=>openEdit();
 document.querySelector('main').addEventListener('click',e=>{const b=e.target.closest('.book');if(b)openDetail(b.dataset.id);});
 
 render();
+/* 안드로이드 공유 메뉴로 들어온 경우 */
+(()=>{const q=new URLSearchParams(location.search);if(!['title','text','url'].some(k=>q.get(k)))return;
+  const raw=[q.get('title'),q.get('text'),q.get('url')].filter(Boolean).join('\n');
+  history.replaceState(null,'',location.pathname);
+  const go=()=>{const p=parseShared(raw);openEdit(null,{title:p.title,url:p.url,platform:p.platform||undefined,author:p.author});
+    toast(p.title?'공유한 작품을 채웠어요':'제목만 입력해 주세요');};
+  fetch('catalog.json').then(r=>r.json()).then(d=>{CATALOG=Array.isArray(d)?d:(d.books||[]);}).catch(()=>{}).finally(go);
+})();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
