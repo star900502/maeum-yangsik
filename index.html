@@ -196,10 +196,18 @@ const shownTitle=b=>(S().disguise&&b.alias)?b.alias:b.title;
 const shownPlatform=b=>S().hidePlatform?'전자책':(b.platform||'전자책');
 const today=()=>new Date().getDay();
 const isToday=b=>b.status==='reading'&&(b.days||[]).includes(today());
+const dayKey=()=>new Date().toDateString();
+const isUnread=b=>isToday(b)&&b.seenOn!==dayKey(); // 오늘 연재인데 아직 안 읽음
+function updateBadge(){
+  const n=db.books.filter(isUnread).length;
+  if(!('setAppBadge' in navigator))return;
+  if(S().badge===false||!n)navigator.clearAppBadge().catch(()=>{});
+  else navigator.setAppBadge(n).catch(()=>{});
+}
 
 function coverHTML(b,opt={}){
   const useImg=b.cover&&!S().hideCovers;
-  const badge=opt.badge&&isToday(b)?'<span class="badge">NEW</span>':'';
+  const badge=opt.badge&&isUnread(b)?'<span class="badge">NEW</span>':'';
   if(useImg)return `<div class="cover"><img src="${b.cover}" alt="">${badge}</div>`;
   const col=PALETTE[hash(b.id||'x')%PALETTE.length];
   return `<div class="cover"><div class="gen" style="background:${col}"><span class="t">${esc(shownTitle(b))}</span><span class="a">${esc(b.author||'마음의 양식')}</span></div>${badge}</div>`;
@@ -211,6 +219,7 @@ function bookHTML(b,badge){
 
 /* ---------- 화면 ---------- */
 function render(){
+  updateBadge();
   document.querySelectorAll('nav.tabs button').forEach(x=>x.classList.toggle('on',x.dataset.v===view));
   ['home','shelf','set'].forEach(v=>document.getElementById('v-'+v).classList.toggle('hidden',v!==view));
   if(view==='home')renderHome();
@@ -272,6 +281,11 @@ function renderSet(){
       <div class="row"><div class="grow"><b>구매처 숨기기</b><small>서재에서 구매처를 '전자책'으로만 표시해요</small></div>${sw('sPlat',S().hidePlatform)}</div>
     </div>
     <p class="note">세 가지를 모두 켜면 서재가 일반 독서 기록 앱처럼 보여요. 책 상세 화면에서만 실제 정보를 확인할 수 있어요.</p>
+    <h2>알림</h2>
+    <div class="list">
+      <div class="row"><div class="grow"><b>앱 아이콘에 숫자 표시</b><small>오늘 연재인데 아직 안 읽은 책 수를 아이콘에 보여줘요</small></div>${sw('sBadge',S().badge!==false)}</div>
+    </div>
+    <p class="note">${'setAppBadge' in navigator?(('Notification' in window&&Notification.permission==='default')?'아이폰은 알림 허용이 필요해요. 스위치를 껐다가 다시 켜면 허용 창이 떠요. ':'')+'숫자는 앱을 열거나 닫을 때 바뀌어요. 이어서 읽기를 누르거나 읽은 장을 올리면 숫자가 줄어요.':'이 기기·브라우저는 아이콘 숫자를 지원하지 않아요. (아이폰은 홈 화면에 설치한 앱에서 돼요)'}</p>
     <h2>데이터</h2>
     <div class="list">
       <div class="row"><div class="grow"><b>백업 파일 저장</b><small>기록은 이 기기에만 저장돼요. 가끔 백업해 두세요</small></div><button class="btn ghost" id="bExp">저장</button></div>
@@ -282,7 +296,12 @@ function renderSet(){
     <p class="note" style="text-align:center;margin-top:24px">마음의 양식 · v1.0</p>
   `;
   const bind=(id,k)=>el.querySelector('#'+id).onchange=e=>{S()[k]=e.target.checked;save();toast('설정을 바꿨어요');};
-  bind('sDis','disguise');bind('sCov','hideCovers');bind('sPlat','hidePlatform');
+  bind('sDis','disguise');
+  el.querySelector('#sBadge').onchange=async e=>{
+    S().badge=e.target.checked;save();
+    if(e.target.checked&&'Notification' in window&&Notification.permission==='default'){try{await Notification.requestPermission();}catch(_){}}
+    updateBadge();toast(e.target.checked?'아이콘 숫자를 켰어요':'아이콘 숫자를 껐어요');
+  };bind('sCov','hideCovers');bind('sPlat','hidePlatform');
   el.querySelector('#bExp').onclick=exportData;
   el.querySelector('#bImp').onclick=()=>document.getElementById('fileImport').click();
 }
@@ -324,12 +343,12 @@ function openDetail(id){
       <button class="btn ghost" id="dEdit">수정</button>
     </div>
   `);
-  const setEp=n=>{b.lastEp=Math.max(0,n);b.readAt=Date.now();save();document.getElementById('epTxt').textContent=b.lastEp?b.lastEp+'장까지 읽음':'읽은 기록 없음';render();};
+  const setEp=n=>{b.lastEp=Math.max(0,n);b.readAt=Date.now();if(n>0&&isToday(b))b.seenOn=dayKey();save();document.getElementById('epTxt').textContent=b.lastEp?b.lastEp+'장까지 읽음':'읽은 기록 없음';render();};
   document.getElementById('epP').onclick=()=>setEp((b.lastEp||0)+1);
   document.getElementById('epM').onclick=()=>setEp((b.lastEp||0)-1);
   document.getElementById('dEdit').onclick=()=>openEdit(b.id);
   const o=document.getElementById('dOpen');
-  if(o)o.onclick=()=>{b.readAt=Date.now();save();window.open(b.url,'_blank','noopener');render();};
+  if(o)o.onclick=()=>{b.readAt=Date.now();if(isToday(b))b.seenOn=dayKey();save();window.open(b.url,'_blank','noopener');render();};
 }
 
 let draftCover=null;
@@ -534,6 +553,7 @@ document.getElementById('btnAddTop').onclick=()=>openEdit();
 document.querySelector('main').addEventListener('click',e=>{const b=e.target.closest('.book');if(b)openDetail(b.dataset.id);});
 
 render();
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')render();else updateBadge();});
 /* 안드로이드 공유 메뉴로 들어온 경우 */
 (()=>{const q=new URLSearchParams(location.search);if(!['title','text','url'].some(k=>q.get(k)))return;
   const raw=[q.get('title'),q.get('text'),q.get('url')].filter(Boolean).join('\n');
