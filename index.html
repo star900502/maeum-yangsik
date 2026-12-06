@@ -416,6 +416,8 @@ function openEdit(id,pre){
   const del=document.getElementById('cvDel');if(del)del.onclick=()=>{draftCover=null;document.getElementById('cvPrev').innerHTML='<div class="cover" style="background:#eee"></div>';del.remove();};
   document.getElementById('fSave').onclick=()=>{
     const title=document.getElementById('fTitle').value.trim();
+    if(!id&&title){const k=workKey({title,platform:document.getElementById('fPlat').value});
+      const ex=db.books.find(x=>workKey(x)===k);if(ex){closeSheet();openDetail(ex.id);toast('이미 서재에 있는 작품이에요');return;}}
     if(!title){toast('제목을 입력해 주세요');return;}
     let url=document.getElementById('fUrl').value.trim();
     if(url&&!/^https?:\/\//i.test(url))url='https://'+url;
@@ -572,7 +574,28 @@ const ts=b=>b.updatedAt||b.createdAt||0;
 function mergeData(a,b){
   const del={...(a.deleted||{})};for(const [k,v] of Object.entries(b.deleted||{}))del[k]=Math.max(del[k]||0,v);
   const map=new Map();for(const x of [...(a.books||[]),...(b.books||[])]){const c=map.get(x.id);if(!c||ts(x)>ts(c))map.set(x.id,x);}
-  return {books:[...map.values()].filter(x=>!(del[x.id]>=ts(x))),deleted:del};
+  return dedupe({books:[...map.values()].filter(x=>!(del[x.id]>=ts(x))),deleted:del});
+}
+/* 같은 작품(제목+구매처)이 두 번 들어가 있으면 하나로 합치기 */
+const workKey=b=>String(b.title||'').replace(/\s+/g,'').toLowerCase()+'|'+(b.platform||'');
+function dedupe(d){
+  const groups=new Map();for(const b of d.books){const k=workKey(b);(groups.get(k)||groups.set(k,[]).get(k)).push(b);}
+  if([...groups.values()].every(g=>g.length<2))return d;
+  const now=Date.now(),del={...(d.deleted||{})},out=[];
+  for(const g of groups.values()){
+    if(g.length<2){out.push(g[0]);continue;}
+    g.sort((a,b)=>ts(b)-ts(a));const w={...g[0]};
+    for(const o of g.slice(1)){
+      for(const f of ['cover','url','author','alias','memo'])if(!w[f]&&o[f])w[f]=o[f];
+      if(!(w.days||[]).length&&(o.days||[]).length)w.days=o.days;
+      w.tags=[...new Set([...(w.tags||[]),...(o.tags||[])])];
+      w.lastEp=Math.max(w.lastEp||0,o.lastEp||0);
+      w.createdAt=Math.min(w.createdAt||now,o.createdAt||now);
+      del[o.id]=now;
+    }
+    w.updatedAt=now;out.push(w);
+  }
+  return {books:out,deleted:del};
 }
 let _syncing=false,_syncAgain=false,_syncT2,_keys=null;
 function syncLater(){if(!syncInfo())return;clearTimeout(_syncT2);_syncT2=setTimeout(syncNow,1500);}
@@ -718,6 +741,7 @@ document.getElementById('btnAddTop').onclick=()=>openEdit();
 document.querySelector('main').addEventListener('click',e=>{const b=e.target.closest('.book');if(b)openDetail(b.dataset.id);});
 
 render();
+{const d=dedupe({books:db.books,deleted:db.deleted||{}});if(d.books!==db.books){db.books=d.books;db.deleted=d.deleted;save();render();}}
 if(!S().tutorialDone)showTutorial();
 syncNow();
 if(new URLSearchParams(location.search).get('v')==='today'){history.replaceState(null,'',location.pathname);view='shelf';shelfFilter='today';render();}
