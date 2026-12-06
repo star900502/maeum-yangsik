@@ -195,7 +195,7 @@ function load(){
   try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.books)return d;}catch(e){}
   return {books:[],settings:{disguise:true,hideCovers:true,hidePlatform:true}};
 }
-function save(){localStorage.setItem(KEY,JSON.stringify(db));if(typeof syncPush==='function')syncPush();}
+function save(){localStorage.setItem(KEY,JSON.stringify(db));if(typeof syncPush==='function')syncPush();if(typeof syncLater==='function')syncLater();}
 const S=()=>db.settings;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -301,6 +301,9 @@ function renderSet(){
       <div class="row"><div class="grow"><b>앱 아이콘에 숫자 표시</b><small>오늘 연재인데 아직 안 읽은 책 수를 아이콘에 보여줘요</small></div>${sw('sBadge',S().badge!==false)}</div>
     </div>
     <p class="note">${'setAppBadge' in navigator?(('Notification' in window&&Notification.permission==='default')?'아이폰은 알림 허용이 필요해요. 스위치를 껐다가 다시 켜면 허용 창이 떠요. ':'')+'숫자는 앱을 열거나 닫을 때 바뀌어요. 이어서 읽기를 누르거나 읽은 장을 올리면 숫자가 줄어요.':'이 기기·브라우저는 아이콘 숫자를 지원하지 않아요. (아이폰은 홈 화면에 설치한 앱에서 돼요)'}</p>
+    <h2>기기 동기화</h2>
+    <div class="list" id="syncBox">${syncHTML()}</div>
+    <p class="note">같은 코드를 넣은 기기끼리 서재가 맞춰져요. 기록은 이 코드로 암호화돼서 서버도 내용을 볼 수 없어요. 코드는 남에게 알려주지 마세요.</p>
     <h2>도움말</h2>
     <div class="list"><div class="row"><div class="grow"><b>사용법 다시 보기</b><small>처음에 보여준 안내를 다시 봐요</small></div><button class="btn ghost" id="bTut">보기</button></div></div>
     <h2>데이터</h2>
@@ -320,6 +323,7 @@ function renderSet(){
   };
   el.querySelector('#sHour').onchange=e=>{S().pushHour=+e.target.value;save();toast('알림 시간을 바꿨어요');};
   el.querySelector('#bTest').onclick=testPush;
+  bindSync();
   bind('sDis','disguise');
   el.querySelector('#sBadge').onchange=async e=>{
     S().badge=e.target.checked;save();
@@ -367,12 +371,12 @@ function openDetail(id){
       <button class="btn ghost" id="dEdit">수정</button>
     </div>
   `);
-  const setEp=n=>{b.lastEp=Math.max(0,n);b.readAt=Date.now();if(n>0&&isToday(b))b.seenOn=dayKey();save();document.getElementById('epTxt').textContent=b.lastEp?b.lastEp+'장까지 읽음':'읽은 기록 없음';render();};
+  const setEp=n=>{b.lastEp=Math.max(0,n);b.updatedAt=Date.now();b.readAt=Date.now();if(n>0&&isToday(b))b.seenOn=dayKey();save();document.getElementById('epTxt').textContent=b.lastEp?b.lastEp+'장까지 읽음':'읽은 기록 없음';render();};
   document.getElementById('epP').onclick=()=>setEp((b.lastEp||0)+1);
   document.getElementById('epM').onclick=()=>setEp((b.lastEp||0)-1);
   document.getElementById('dEdit').onclick=()=>openEdit(b.id);
   const o=document.getElementById('dOpen');
-  if(o)o.onclick=()=>{b.readAt=Date.now();if(isToday(b))b.seenOn=dayKey();save();window.open(b.url,'_blank','noopener');render();};
+  if(o)o.onclick=()=>{b.readAt=b.updatedAt=Date.now();if(isToday(b))b.seenOn=dayKey();save();window.open(b.url,'_blank','noopener');render();};
 }
 
 let draftCover=null;
@@ -420,11 +424,11 @@ function openEdit(id,pre){
       lastEp:+document.getElementById('fEp').value||0,cover:draftCover,
       tags:document.getElementById('fTags').value.split(',').map(s=>s.trim()).filter(Boolean),
       memo:document.getElementById('fMemo').value.trim(),notify:document.getElementById('fNotify').checked};
-    if(id)Object.assign(b,data);else db.books.push({id:uid(),createdAt:Date.now(),...data});
+    data.updatedAt=Date.now();if(id)Object.assign(b,data);else db.books.push({id:uid(),createdAt:Date.now(),...data});
     save();closeSheet();render();toast(id?'저장했어요':'서재에 등록했어요');
   };
   const fd=document.getElementById('fDel');
-  if(fd)fd.onclick=()=>{if(confirm('이 책을 서재에서 삭제할까요?')){db.books=db.books.filter(x=>x.id!==id);save();closeSheet();render();toast('삭제했어요');}};
+  if(fd)fd.onclick=()=>{if(confirm('이 책을 서재에서 삭제할까요?')){db.books=db.books.filter(x=>x.id!==id);(db.deleted=db.deleted||{})[id]=Date.now();save();closeSheet();render();toast('삭제했어요');}};
 }
 
 /* 제목 자동완성: catalog.json(작품 목록) + 내가 등록했던 책 */
@@ -543,6 +547,76 @@ async function testPush(){
   }catch(e){toast('보내지 못했어요');}
 }
 
+/* 기기 동기화 — 코드로 암호화한 뒤 서버에 보관 */
+const SKEY='myangsik.sync';
+const syncInfo=()=>{try{return JSON.parse(localStorage.getItem(SKEY))||null}catch(e){return null}};
+const setSyncInfo=v=>v?localStorage.setItem(SKEY,JSON.stringify(v)):localStorage.removeItem(SKEY);
+const ALPH='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function newCode(){const r=crypto.getRandomValues(new Uint8Array(12));const c=[...r].map(x=>ALPH[x%ALPH.length]).join('');return c.match(/.{4}/g).join('-');}
+const cleanCode=c=>String(c||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const bytesToB64=b=>{let s='';for(const x of b)s+=String.fromCharCode(x);return btoa(s);};
+async function syncKeys(code){
+  const c=cleanCode(code),te=new TextEncoder();
+  const idb=new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode('maeum-id:'+c)));
+  const id=[...idb].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const base=await crypto.subtle.importKey('raw',te.encode(c),'PBKDF2',false,['deriveKey']);
+  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:te.encode('maeum-yangsik-sync'),iterations:150000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+  return {id,key};
+}
+async function seal(key,obj){const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(obj))));
+  const out=new Uint8Array(12+ct.length);out.set(iv);out.set(ct,12);return bytesToB64(out);}
+async function unseal(key,b64){const b=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12)},key,b.slice(12))));}
+const ts=b=>b.updatedAt||b.createdAt||0;
+function mergeData(a,b){
+  const del={...(a.deleted||{})};for(const [k,v] of Object.entries(b.deleted||{}))del[k]=Math.max(del[k]||0,v);
+  const map=new Map();for(const x of [...(a.books||[]),...(b.books||[])]){const c=map.get(x.id);if(!c||ts(x)>ts(c))map.set(x.id,x);}
+  return {books:[...map.values()].filter(x=>!(del[x.id]>=ts(x))),deleted:del};
+}
+let _syncing=false,_syncAgain=false,_syncT2,_keys=null;
+function syncLater(){if(!syncInfo())return;clearTimeout(_syncT2);_syncT2=setTimeout(syncNow,1500);}
+async function syncNow(manual){
+  const info=syncInfo();if(!info)return;
+  if(_syncing){_syncAgain=true;return;}_syncing=true;
+  try{
+    if(!_keys||_keys.code!==info.code)_keys={code:info.code,...await syncKeys(info.code)};
+    for(let tries=0;tries<3;tries++){
+      const r=await (await fetch(`${PUSH_URL}/data/${_keys.id}`)).json();
+      const remote=r.blob?await unseal(_keys.key,r.blob):{books:[],deleted:{}};
+      const merged=mergeData({books:db.books,deleted:db.deleted},remote);
+      const localChanged=JSON.stringify(merged.books)!==JSON.stringify(db.books);
+      db.books=merged.books;db.deleted=merged.deleted;localStorage.setItem(KEY,JSON.stringify(db));
+      if(localChanged){render();if(typeof syncPush==='function')syncPush();}
+      if(JSON.stringify(merged)===JSON.stringify({books:remote.books||[],deleted:remote.deleted||{}})&&r.blob){setSyncInfo({...info,rev:r.rev,at:Date.now()});break;}
+      const p=await fetch(`${PUSH_URL}/data/${_keys.id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({rev:r.rev,blob:await seal(_keys.key,merged)})});
+      if(p.ok){setSyncInfo({...info,rev:(await p.json()).rev,at:Date.now()});break;}
+    }
+    if(manual)toast('동기화했어요');
+  }catch(e){if(manual)toast('동기화하지 못했어요. 인터넷 연결을 확인해 주세요');}
+  finally{_syncing=false;const sb=document.getElementById('syncBox');if(sb){sb.innerHTML=syncHTML();bindSync();}
+    if(_syncAgain){_syncAgain=false;syncLater();}}
+}
+function syncHTML(){
+  const i=syncInfo();
+  if(!i)return `<div class="row"><div class="grow"><b>동기화 코드 만들기</b><small>이 기기에서 처음 시작할 때</small></div><button class="btn ghost" id="sNew">만들기</button></div>
+    <div class="row"><div class="grow"><b>코드 입력하기</b><small>다른 기기에서 만든 코드가 있을 때</small></div><button class="btn ghost" id="sJoin">입력</button></div>`;
+  const at=i.at?new Date(i.at).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'}):'아직 안 함';
+  return `<div class="row"><div class="grow"><b>내 동기화 코드</b><small style="font-family:monospace;font-size:15px;color:var(--ink);letter-spacing:1px">${esc(i.code)}</small></div><button class="btn ghost" id="sCopy">복사</button></div>
+    <div class="row"><div class="grow"><b>지금 동기화</b><small>마지막 동기화: ${at}</small></div><button class="btn ghost" id="sNow">동기화</button></div>
+    <div class="row"><div class="grow"><b>동기화 끊기</b><small>이 기기 기록은 그대로 남아요</small></div><button class="btn danger" id="sOff">끊기</button></div>`;
+}
+function bindSync(){
+  const $=id=>document.getElementById(id);
+  if($('sNew'))$('sNew').onclick=()=>{setSyncInfo({code:newCode(),rev:0});syncNow(true);};
+  if($('sJoin'))$('sJoin').onclick=()=>{const c=prompt('다른 기기의 동기화 코드를 입력해 주세요 (예: ABCD-EFGH-JKLM)');
+    if(!c)return;const k=cleanCode(c);if(k.length!==12){toast('코드는 12자리예요');return;}
+    setSyncInfo({code:k.match(/.{4}/g).join('-'),rev:0});syncNow(true);};
+  if($('sCopy'))$('sCopy').onclick=()=>navigator.clipboard.writeText(syncInfo().code).then(()=>toast('코드를 복사했어요'),()=>toast('복사하지 못했어요'));
+  if($('sNow'))$('sNow').onclick=()=>syncNow(true);
+  if($('sOff'))$('sOff').onclick=()=>{if(confirm('이 기기의 동기화를 끊을까요? 기록은 이 기기에 그대로 남아요.')){setSyncInfo(null);_keys=null;$('syncBox').innerHTML=syncHTML();bindSync();toast('동기화를 끊었어요');}};
+}
+
 /* 처음 실행 안내 */
 const TUT=[
   ['📖','마음의 양식에 오신 걸 환영해요','보고 있는 작품을 한곳에 정리하는 나만의 독서 기록장이에요. 겉보기는 평범한 독서 앱이라 안심하고 쓸 수 있어요.'],
@@ -630,7 +704,7 @@ function exportData(){
 document.getElementById('fileImport').onchange=e=>{
   const f=e.target.files[0];if(!f)return;
   f.text().then(t=>{const d=JSON.parse(t);if(!d.books)throw 0;
-    if(confirm(`백업의 책 ${d.books.length}권으로 지금 서재를 바꿀까요?`)){db=d;db.settings=db.settings||{disguise:true,hideCovers:true,hidePlatform:true};save();render();toast('불러왔어요');}
+    if(confirm(`백업의 책 ${d.books.length}권으로 지금 서재를 바꿀까요?`)){const now=Date.now(),del=db.deleted||{};db.books.forEach(x=>{if(!d.books.some(y=>y.id===x.id))del[x.id]=now;});d.books.forEach(x=>x.updatedAt=now);d.deleted=del;db=d;db.settings=db.settings||{disguise:true,hideCovers:true,hidePlatform:true};save();render();toast('불러왔어요');}
   }).catch(()=>toast('올바른 백업 파일이 아니에요'));
   e.target.value='';
 };
@@ -645,8 +719,9 @@ document.querySelector('main').addEventListener('click',e=>{const b=e.target.clo
 
 render();
 if(!S().tutorialDone)showTutorial();
+syncNow();
 if(new URLSearchParams(location.search).get('v')==='today'){history.replaceState(null,'',location.pathname);view='shelf';shelfFilter='today';render();}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')render();else updateBadge();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){render();syncNow();}else updateBadge();});
 /* 안드로이드 공유 메뉴로 들어온 경우 */
 (()=>{const q=new URLSearchParams(location.search);if(!['title','text','url'].some(k=>q.get(k)))return;
   const raw=[q.get('title'),q.get('text'),q.get('url')].filter(Boolean).join('\n');
