@@ -122,6 +122,19 @@ details.more summary::-webkit-details-marker{display:none}
 details.more summary:before{content:'＋ ';color:var(--accent)}
 details.more[open] summary:before{content:'－ '}
 details.more summary small{font-weight:400;color:var(--sub);font-size:12px;margin-left:4px}
+.crop{position:fixed;inset:0;background:#111;z-index:50;display:flex;flex-direction:column;color:#fff;padding-top:env(safe-area-inset-top)}
+.crop-top{display:flex;align-items:center;justify-content:space-between;padding:10px 12px}
+.cbtn{border:0;background:none;color:#ddd;font-size:15px;padding:8px 10px;cursor:pointer}
+.cbtn.on{color:#7fa8ff;font-weight:700}
+.crop-stage{position:relative;flex:1;margin:8px 16px;overflow:hidden;touch-action:none}
+.crop-stage img{position:absolute;user-select:none;-webkit-user-drag:none;pointer-events:none}
+.crop-box{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.55);cursor:move;touch-action:none}
+.crop-box .h{position:absolute;width:26px;height:26px;border:4px solid #fff}
+.crop-box .tl{left:-5px;top:-5px;border-right:0;border-bottom:0;cursor:nwse-resize}
+.crop-box .tr{right:-5px;top:-5px;border-left:0;border-bottom:0;cursor:nesw-resize}
+.crop-box .bl{left:-5px;bottom:-5px;border-right:0;border-top:0;cursor:nesw-resize}
+.crop-box .br{right:-5px;bottom:-5px;border-left:0;border-top:0;cursor:nwse-resize}
+.crop-tip{text-align:center;font-size:12px;color:#aaa;margin:6px 0 calc(14px + env(safe-area-inset-bottom))}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(29,33,41,.92);color:#fff;padding:10px 16px;border-radius:20px;font-size:13px;z-index:40;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 .hidden{display:none!important}
@@ -338,7 +351,7 @@ function openEdit(id,pre){
     <div class="field"><label>별칭 <small>· 서재에 대신 보여줄 이름 (예: 경영학 원론)</small></label><input type="text" id="fAlias" value="${esc(b.alias)}" placeholder="비워두면 제목 그대로"></div>
     <div class="field"><label>저자</label><input type="text" id="fAuthor" value="${esc(b.author)}"></div>
     <div class="field"><label>읽은 장 수</label><input type="number" id="fEp" min="0" value="${b.lastEp||''}" placeholder="0"></div>
-    <div class="field"><label>표지 <small>· 기본 표지 사용 중에는 서재에 안 보여요</small></label>
+    <div class="field"><label>표지 <small>· 캡처를 고르면 표지 부분만 잘라 넣을 수 있어요</small></label>
       <div class="coverpick"><div id="cvPrev">${draftCover?`<div class="cover"><img src="${draftCover}"></div>`:'<div class="cover" style="background:#eee"></div>'}</div>
       <div><button class="btn ghost" id="cvPick">사진 선택</button> ${draftCover?'<button class="btn ghost" id="cvDel">삭제</button>':''}</div></div></div>
     <div class="field"><label>태그 <small>· 쉼표로 구분</small></label><input type="text" id="fTags" value="${esc((b.tags||[]).join(', '))}" placeholder="예: 오피스물, 다정공"></div>
@@ -443,18 +456,60 @@ function setupPaste(){
 }
 
 /* 표지: 작게 줄여서 저장 */
+/* 표지 자르기: 사진(캡처)에서 표지 부분만 골라 자르기 */
+const RATIO=4.3/3; // 세로/가로
 document.getElementById('fileCover').onchange=e=>{
-  const f=e.target.files[0];if(!f)return;
+  const f=e.target.files[0];if(!f)return;e.target.value='';
   const img=new Image();
-  img.onload=()=>{
-    const w=240,h=Math.round(w*4.3/3),c=document.createElement('canvas');c.width=w;c.height=h;
-    const x=c.getContext('2d'),r=Math.max(w/img.width,h/img.height);
-    x.drawImage(img,(w-img.width*r)/2,(h-img.height*r)/2,img.width*r,img.height*r);
-    draftCover=c.toDataURL('image/jpeg',.8);URL.revokeObjectURL(img.src);
-    document.getElementById('cvPrev').innerHTML=`<div class="cover"><img src="${draftCover}"></div>`;
-  };
-  img.src=URL.createObjectURL(f);e.target.value='';
+  img.onload=()=>openCropper(img);
+  img.src=URL.createObjectURL(f);
 };
+function openCropper(img){
+  const ov=document.createElement('div');ov.className='crop';
+  ov.innerHTML=`<div class="crop-top"><button class="cbtn" id="cCancel">취소</button><b>표지 부분 고르기</b><button class="cbtn on" id="cDone">완료</button></div>
+    <div class="crop-stage" id="cStage"><img id="cImg" src="${img.src}" alt=""><div class="crop-box" id="cBox"><span class="h tl"></span><span class="h tr"></span><span class="h bl"></span><span class="h br"></span></div></div>
+    <p class="crop-tip">상자를 끌어서 옮기고, 모서리를 끌어서 크기를 바꿔요</p>`;
+  document.body.appendChild(ov);
+  const stage=ov.querySelector('#cStage'),im=ov.querySelector('#cImg'),box=ov.querySelector('#cBox');
+  let W,H,bx,by,bw; // 화면상 이미지 크기, 상자 위치/너비
+  const layout=()=>{
+    const sw=stage.clientWidth,sh=stage.clientHeight,r=Math.min(sw/img.width,sh/img.height);
+    W=img.width*r;H=img.height*r;im.style.width=W+'px';im.style.height=H+'px';
+    im.style.left=(sw-W)/2+'px';im.style.top=(sh-H)/2+'px';
+    bw=Math.min(W,H/RATIO)*0.7;bx=(W-bw)/2;by=(H-bw*RATIO)/2;draw();
+  };
+  const clamp=()=>{const mn=40;bw=Math.max(mn,Math.min(bw,W,H/RATIO));bx=Math.max(0,Math.min(bx,W-bw));by=Math.max(0,Math.min(by,H-bw*RATIO));};
+  const draw=()=>{clamp();const ox=parseFloat(im.style.left),oy=parseFloat(im.style.top);
+    Object.assign(box.style,{left:ox+bx+'px',top:oy+by+'px',width:bw+'px',height:bw*RATIO+'px'});};
+  let drag=null;
+  const pt=e=>{const t=e.touches?e.touches[0]:e;return{x:t.clientX,y:t.clientY};};
+  const start=e=>{const h=e.target.closest('.h');const p=pt(e);
+    drag={mode:h?[...h.classList].find(c=>c!=='h'):'move',p,bx,by,bw};e.preventDefault();};
+  const move=e=>{if(!drag)return;const p=pt(e),dx=p.x-drag.p.x,dy=p.y-drag.p.y;
+    if(drag.mode==='move'){bx=drag.bx+dx;by=drag.by+dy;}
+    else{const sx=drag.mode.includes('l')?-1:1,sy=drag.mode.includes('t')?-1:1;
+      const d=Math.abs(dx)>Math.abs(dy/RATIO)?dx*sx:dy*sy/RATIO;const nw=Math.max(40,drag.bw+d);
+      bw=nw;if(sx<0)bx=drag.bx+drag.bw-nw;if(sy<0)by=drag.by+(drag.bw-nw)*RATIO;}
+    draw();e.preventDefault();};
+  const end=()=>{drag=null;};
+  box.addEventListener('mousedown',start);box.addEventListener('touchstart',start,{passive:false});
+  window.addEventListener('mousemove',move);window.addEventListener('touchmove',move,{passive:false});
+  window.addEventListener('mouseup',end);window.addEventListener('touchend',end);
+  const close=()=>{window.removeEventListener('mousemove',move);window.removeEventListener('touchmove',move);
+    window.removeEventListener('mouseup',end);window.removeEventListener('touchend',end);
+    window.removeEventListener('resize',layout);ov.remove();URL.revokeObjectURL(img.src);};
+  window.addEventListener('resize',layout);
+  ov.querySelector('#cCancel').onclick=close;
+  ov.querySelector('#cDone').onclick=()=>{
+    const k=img.width/W,w=240,h=Math.round(w*RATIO),c=document.createElement('canvas');c.width=w;c.height=h;
+    c.getContext('2d').drawImage(img,bx*k,by*k,bw*k,bw*RATIO*k,0,0,w,h);
+    draftCover=c.toDataURL('image/jpeg',.82);
+    document.getElementById('cvPrev').innerHTML=`<div class="cover"><img src="${draftCover}"></div>`;
+    close();toast('표지를 넣었어요');
+  };
+  requestAnimationFrame(layout);
+  window.__crop={get:()=>({W,H,bx,by,bw})};
+}
 
 function exportData(){
   const blob=new Blob([JSON.stringify(db)],{type:'application/json'});
