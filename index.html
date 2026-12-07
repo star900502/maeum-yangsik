@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>마음의 양식</title>
 <meta name="theme-color" content="#ffffff">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -18,7 +18,10 @@
   --serif:"Noto Serif KR","Nanum Myeongjo","Batang",serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;touch-action:manipulation}
+html,body{overflow-x:hidden;max-width:100%}
+/* 아이폰은 16px보다 작은 입력칸을 누르면 화면을 확대해요 → 입력칸은 모두 16px */
+input,select,textarea{font-size:16px!important}
 body.locked{overflow:hidden}
 button,a,.book,.chip{touch-action:manipulation}
 .grid .book{content-visibility:auto;contain-intrinsic-size:auto 200px}
