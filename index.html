@@ -166,6 +166,11 @@ details.more summary small{font-weight:400;color:var(--sub);font-size:12px;margi
 .shelf-bar .chips{flex:1;min-width:0}
 .plat-sel{flex:none;width:auto;border:1px solid var(--line);background:#fff;border-radius:16px;padding:6px 10px;font-size:13px;margin-top:2px;max-width:120px}
 .plat-sel.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+.bell-link{display:block;margin-top:14px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;color:var(--accent);font-size:14px;font-weight:600;text-decoration:none;text-align:center}
+.next-card{position:fixed;left:12px;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));max-width:480px;margin:0 auto;z-index:45;background:#fff;border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.18);padding:12px 12px 12px 16px;display:flex;align-items:center;gap:10px}
+.next-card div{flex:1;min-width:0}.next-card b{display:block;font-size:14px}.next-card small{color:var(--sub);font-size:12px}
+.next-card .btn{padding:9px 12px;font-size:13px;text-decoration:none;flex:none}
+.next-card button{border:0;background:none;color:var(--sub);font-size:14px;padding:4px;cursor:pointer}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(29,33,41,.92);color:#fff;padding:10px 16px;border-radius:20px;font-size:13px;z-index:40;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 .hidden{display:none!important}
@@ -287,7 +292,7 @@ function renderHome(){
       <div class="stat"><b>${cnt('done')}</b><span>완독</span></div>
       <div class="stat"><b>${cnt('wish')}</b><span>읽고 싶은 책</span></div>
     </div>
-    ${B.length===0?`<div class="empty">아직 서재가 비어 있어요.<br>읽고 있는 책을 등록해 보세요.<br><button class="btn" onclick="openEdit()">책 등록하기</button></div>`:''}
+    ${B.length===0?`<div class="empty">아직 서재가 비어 있어요.<br>읽고 있는 책을 등록해 보세요.<br><small style="font-size:12px">작품 앱에서 공유 → 복사한 뒤 등록하면 제목·구매처·링크가 자동으로 채워져요.</small><br><button class="btn" onclick="openEdit()">책 등록하기</button></div>`:''}
     ${todays.length?`<h2>오늘 새로 나온 장<small>${DAYS[today()]}요일 연재</small></h2><div class="shelf">${todays.map(b=>bookHTML(b,true)).join('')}</div>`:''}
     ${reading.length?`<h2>이어 읽기</h2><div class="shelf">${reading.map(b=>bookHTML(b,true)).join('')}</div>`:''}
     ${wish.length?`<h2>읽고 싶은 책</h2><div class="shelf">${wish.map(b=>bookHTML(b)).join('')}</div>`:''}
@@ -416,6 +421,7 @@ function openDetail(id){
       </div>
     </div>
     ${(b.tags||[]).length?`<div style="margin-top:12px">${b.tags.map(t=>`<span class="tag">#${esc(t)}</span>`).join('')}</div>`:''}
+    ${bellLink(b.title)?`<a class="bell-link" href="${esc(bellLink(b.title))}" target="_blank" rel="noopener">🔍 벨과사전에서 비슷한 작품 찾기</a>`:''}
     ${b.memo?`<p class="note" style="font-size:13px;color:#374151;white-space:pre-wrap">${esc(b.memo)}</p>`:''}
     <div class="epctl"><b id="epTxt">${b.lastEp?b.lastEp+'장까지 읽음':'읽은 기록 없음'}</b>
       <button id="epM">−</button><button id="epP">+</button></div>
@@ -443,7 +449,7 @@ function openEdit(id,pre){
     <div class="field"><label>상태</label><div class="seg" id="fSt">${Object.entries(STATUS).map(([k,v])=>`<button data-k="${k}" class="${st===k?'on':''}">${v}</button>`).join('')}</div></div>
     <div class="field"><label>연재 요일 <small>· 그날 홈에 '새로 나온 장'으로 떠요</small></label><div class="seg" id="fDays">${DAYS.map((d,i)=>`<button data-i="${i}" class="${days.includes(i)?'on':''}">${d}</button>`).join('')}</div>
       <label style="display:flex;align-items:center;gap:8px;margin-top:10px;font-weight:400;font-size:13px"><input type="checkbox" id="fNotify" ${b.notify!==false?'checked':''}> 이 책 연재일 알림 받기</label></div>
-    <details class="more" ${id?'open':''}><summary>더 입력하기 <small>별칭 · 저자 · 읽은 장 · 표지 · 태그 · 메모</small></summary>
+    <details class="more" ${id||(pre&&pre._expand)?'open':''}><summary>더 입력하기 <small>별칭 · 저자 · 읽은 장 · 표지 · 태그 · 메모</small></summary>
     <div class="field"><label>별칭 <small>· 서재에 대신 보여줄 이름 (예: 경영학 원론)</small></label><input type="text" id="fAlias" value="${esc(b.alias)}" placeholder="비워두면 제목 그대로"></div>
     <div class="field"><label>저자</label><input type="text" id="fAuthor" value="${esc(b.author)}"></div>
     <div class="field"><label>읽은 장 수</label><input type="number" id="fEp" min="0" value="${b.lastEp||''}" placeholder="0"></div>
@@ -473,8 +479,10 @@ function openEdit(id,pre){
       lastEp:+document.getElementById('fEp').value||0,cover:draftCover,
       tags:document.getElementById('fTags').value.split(',').map(s=>s.trim()).filter(Boolean),
       memo:document.getElementById('fMemo').value.trim(),notify:document.getElementById('fNotify').checked};
+    const becameDone=data.status==='done'&&(!id||b.status!=='done');
     data.updatedAt=Date.now();if(id)Object.assign(b,data);else db.books.push({id:uid(),createdAt:Date.now(),...data});
     save();closeSheet();render();toast(id?'저장했어요':'서재에 등록했어요');
+    if(becameDone)showNextCard(title);
   };
   const fd=document.getElementById('fDel');
   if(fd)fd.onclick=()=>{if(confirm('이 책을 서재에서 삭제할까요?')){db.books=db.books.filter(x=>x.id!==id);(db.deleted=db.deleted||{})[id]=Date.now();save();closeSheet();render();toast('삭제했어요');}};
@@ -482,7 +490,7 @@ function openEdit(id,pre){
 
 /* 제목 자동완성: catalog.json(작품 목록) + 내가 등록했던 책 */
 let CATALOG=[];
-fetch('catalog.json').then(r=>r.json()).then(d=>{CATALOG=Array.isArray(d)?d:(d.books||[]);}).catch(()=>{});
+fetch('catalog.json',{cache:'no-cache'}).then(r=>r.json()).then(d=>{CATALOG=Array.isArray(d)?d:(d.books||[]);}).catch(()=>{});
 const norm=s=>String(s||'').replace(/\s+/g,'').toLowerCase();
 function setupSuggest(){
   const ti=document.getElementById('fTitle'),box=document.getElementById('fSug'),pl=document.getElementById('fPlat');
@@ -505,6 +513,7 @@ function setupSuggest(){
       const ur=document.getElementById('fUrl');if(c.url&&!ur.value)ur.value=c.url;
       if(c.days&&c.days.length)document.querySelectorAll('#fDays button').forEach(btn=>{if(c.days.includes(+btn.dataset.i)&&!btn.classList.contains('on'))btn.click();});
       const tg=document.getElementById('fTags');if(c.tags&&!tg.value)tg.value=c.tags.join(', ');
+      if((c.author||(c.tags||[]).length)&&document.querySelector('details.more'))document.querySelector('details.more').open=true;
       box.classList.add('hidden');
     });
   };
@@ -555,6 +564,17 @@ function setupPaste(){
 /* 표지: 작게 줄여서 저장 */
 /* 연재일 알림 (알림 서버) — 서버에는 요일별 '권 수'만 보내요 */
 const PUSH_URL='https://maeum-push.maeum-push.workers.dev';
+/* 벨과사전 주소 — 정해지면 여기에 넣어요. 비어 있으면 벨과사전 링크·안내가 모두 숨겨져요 */
+const BELL_URL='';
+const bellLink=title=>BELL_URL?BELL_URL+'?q='+encodeURIComponent(title||''):'';
+function showNextCard(title){
+  const u=bellLink(title);if(!u)return;
+  document.querySelector('.next-card')?.remove();
+  const c=document.createElement('div');c.className='next-card';
+  c.innerHTML=`<div><b>다 읽으셨네요! 📚</b><small>비슷한 다음 작품을 찾아볼까요?</small></div><a class="btn" href="${esc(u)}" target="_blank" rel="noopener">다음 작품 찾기</a><button aria-label="닫기">✕</button>`;
+  c.querySelector('button').onclick=()=>c.remove();c.querySelector('a').addEventListener('click',()=>c.remove());
+  document.body.appendChild(c);setTimeout(()=>c.remove(),8000);
+}
 const pushCounts=()=>DAYS.map((_,d)=>db.books.filter(b=>b.status==='reading'&&b.notify!==false&&(b.days||[]).includes(d)).length);
 const b64ToBytes=s=>{s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0));};
 async function pushSub(){if(!('serviceWorker' in navigator))return null;const r=await navigator.serviceWorker.ready;return r.pushManager.getSubscription();}
@@ -684,7 +704,14 @@ function bindSync(){
     setSyncInfo({code:k.match(/.{4}/g).join('-'),rev:0});syncNow(true);};
   if($('sCopy'))$('sCopy').onclick=()=>navigator.clipboard.writeText(syncInfo().code).then(()=>toast('코드를 복사했어요'),()=>toast('복사하지 못했어요'));
   if($('sNow'))$('sNow').onclick=()=>syncNow(true);
-  if($('sOff'))$('sOff').onclick=()=>{if(confirm('이 기기의 동기화를 끊을까요? 기록은 이 기기에 그대로 남아요.')){setSyncInfo(null);_keys=null;$('syncBox').innerHTML=syncHTML();bindSync();toast('동기화를 끊었어요');}};
+  if($('sOff'))$('sOff').onclick=async()=>{
+    if(!confirm('이 기기의 동기화를 끊을까요? 기록은 이 기기에 그대로 남아요.'))return;
+    const wipe=confirm('서버에 보관된 동기화 기록도 지울까요?\n\n지우면 같은 코드를 쓰던 다른 기기도 동기화가 끊겨요. 다른 기기에서도 동기화를 끊어야 서버에 다시 올라가지 않아요.');
+    let msg='동기화를 끊었어요';
+    if(wipe){try{const info=syncInfo();const k=_keys&&_keys.code===info.code?_keys:await syncKeys(info.code);
+      const r=await fetch(`${PUSH_URL}/data/${k.id}`,{method:'DELETE'});msg=r.ok?'동기화를 끊고 서버 기록도 지웠어요':'동기화는 끊었지만 서버 기록은 지우지 못했어요';}
+      catch(e){msg='동기화는 끊었지만 서버 기록은 지우지 못했어요';}}
+    setSyncInfo(null);_keys=null;$('syncBox').innerHTML=syncHTML();bindSync();toast(msg);};
 }
 
 /* 처음 실행 안내 */
@@ -692,9 +719,9 @@ const TUT=[
   ['📖','마음의 양식에 오신 걸 환영해요','보고 있는 작품을 한곳에 정리하는 나만의 독서 기록장이에요. 겉보기는 평범한 독서 앱이라 안심하고 쓸 수 있어요.'],
   ['📋','등록은 복사 → 붙여넣기','작품 앱에서 <b>공유 → 복사</b>한 다음, <b>책 등록</b>에서 <b>복사한 내용 붙여넣기</b>를 누르면 구매처·제목·링크가 채워져요.<br><small>안드로이드는 공유 메뉴에서 바로 마음의 양식을 골라도 돼요.</small>'],
   ['🖼️','표지는 캡처로','<b>더 입력하기 → 표지 → 사진 선택</b>에서 캡처를 고르면, 표지 부분만 잘라 넣을 수 있어요.'],
-  ['🔔','연재 요일을 정해두세요','요일을 정해두면 그날 홈에 <b>오늘 새로 나온 장</b>과 <b>NEW</b>가 뜨고, 앱 아이콘에 <b>숫자</b>가 붙어요. <b>이어서 읽기</b>를 누르면 숫자가 줄어요.<br><small>아이폰은 설정 → 알림에서 알림을 허용해야 숫자가 떠요.</small>'],
+  ['🔔','연재 요일을 정해두세요','요일을 정해두면 그날 홈에 <b>오늘 새로 나온 장</b>과 <b>NEW</b>가 뜨고, 앱 아이콘에 <b>숫자</b>가 붙어요. <b>이어서 읽기</b>를 누르면 숫자가 줄어요.<br><small><b>앱 설정 → 알림 → 연재일 알림 받기</b>를 켜면 연재일에 알림도 와요. 알림에 작품 이름은 나오지 않아요.</small>'],
   ['🤫','일코 설정','<b>설정 → 보기 설정</b>에서 별칭 표시, 기본 표지, 구매처 숨기기를 켜고 끌 수 있어요. 표지를 서재에서 보고 싶으면 <b>기본 표지 사용</b>을 꺼주세요.'],
-  ['💾','기록은 이 폰에만 저장돼요','폰을 바꾸거나 데이터를 지우면 기록이 사라져요. 가끔 <b>설정 → 백업 파일 저장</b>을 해두세요.']
+  ['💾','기록 지키기','기록은 기본적으로 이 기기에만 저장돼요. <b>설정 → 기기 동기화</b>로 코드를 만들면 다른 기기에서도 이어 쓸 수 있고, <b>백업 파일 저장</b>으로 따로 보관할 수도 있어요.']
 ];
 function showTutorial(){
   const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
@@ -793,13 +820,35 @@ if(!S().tutorialDone)showTutorial();
 syncNow();
 if(new URLSearchParams(location.search).get('v')==='today'){history.replaceState(null,'',location.pathname);view='shelf';shelfFilter='today';render();}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){renderIfChanged();syncNow();}else updateBadge();});
-/* 안드로이드 공유 메뉴로 들어온 경우 */
+/* 다른 앱 공유(안드로이드) 또는 벨과사전 "마음의 양식에 담기"로 들어온 경우 */
+function normPlat(v){
+  v=String(v||'').trim();if(!v)return '';
+  if(PLATFORMS.includes(v))return v;
+  const low=v.toLowerCase();
+  const byName={'레진코믹스':'레진','리디북스':'리디','네이버 시리즈':'네이버시리즈','카카오웹툰':'카카오페이지'};
+  if(byName[v])return byName[v];
+  const d=DOMAINS.find(([k])=>low.includes(k));if(d)return d[1];
+  const n=PLATFORMS.find(p=>v.startsWith(p));return n||'';
+}
 (()=>{const q=new URLSearchParams(location.search);if(!['title','text','url'].some(k=>q.get(k)))return;
-  const raw=[q.get('title'),q.get('text'),q.get('url')].filter(Boolean).join('\n');
+  const get=k=>(q.get(k)||'').trim();
+  const isBell=get('source')==='bellsajeon';
+  const raw=[get('title'),get('text'),get('url')].filter(Boolean).join('\n');
   history.replaceState(null,'',location.pathname);
-  const go=()=>{const p=parseShared(raw);openEdit(null,{title:p.title,url:p.url,platform:p.platform||undefined,author:p.author});
-    toast(p.title?'공유한 작품을 채웠어요':'제목만 입력해 주세요');};
-  fetch('catalog.json').then(r=>r.json()).then(d=>{CATALOG=Array.isArray(d)?d:(d.books||[]);}).catch(()=>{}).finally(go);
+  const go=()=>{
+    const p=parseShared(raw);
+    // 직접 준 값이 있으면 추측보다 먼저 써요. 제목은 벨과사전에서 온 경우에만 그대로 써요(다른 앱 공유 제목은 '- 봄툰' 같은 꼬리가 붙어 있어서 해석기를 거쳐요)
+    const title=(isBell&&get('title'))?get('title').slice(0,100):p.title;
+    const url=/^https?:\/\//i.test(get('url'))?get('url'):p.url;
+    const platform=normPlat(get('platform'))||p.platform||normPlat(url);
+    const author=get('author')||p.author||'';
+    const tags=get('tags')?get('tags').split(',').map(x=>x.trim()).filter(Boolean):[];
+    const ex=title&&db.books.find(x=>workKey(x)===workKey({title,platform}));
+    if(ex){openDetail(ex.id);toast('이미 서재에 있는 작품이에요');return;}
+    openEdit(null,{title,url,platform:platform||undefined,author,tags,_expand:!!(author||tags.length)});
+    toast(isBell?'벨과사전에서 가져왔어요':(title?'공유한 작품을 채웠어요':'제목만 입력해 주세요'));
+  };
+  fetch('catalog.json',{cache:'no-cache'}).then(r=>r.json()).then(d=>{CATALOG=Array.isArray(d)?d:(d.books||[]);}).catch(()=>{}).finally(go);
 })();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>

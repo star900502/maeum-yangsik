@@ -1,4 +1,4 @@
-const CACHE = 'myangsik-v17';
+const CACHE = 'myangsik-v18';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-maskable.png', 'catalog.json'];
 
 self.addEventListener('install', e => {
