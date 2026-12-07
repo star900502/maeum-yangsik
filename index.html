@@ -86,9 +86,16 @@ h2 small{font-weight:400;color:var(--sub);font-size:13px;margin-left:6px}
 .switch input:checked+span:before{transform:translateX(18px)}
 /* sheet */
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20;display:none}
-.sheet{position:fixed;left:0;right:0;bottom:0;max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;will-change:transform;background:#fff;border-radius:18px 18px 0 0;z-index:21;padding:8px 18px calc(20px + env(safe-area-inset-bottom));transform:translateY(100%);transition:transform .25s;max-width:720px;margin:0 auto}
+.sheet{position:fixed;inset:0;display:flex;flex-direction:column;background:#fff;z-index:21;transform:translateX(100%);transition:transform .22s ease-out;will-change:transform;max-width:720px;margin:0 auto}
 .sheet.open{transform:none}
-.sheet .grab{width:40px;height:4px;background:#d1d5db;border-radius:2px;margin:4px auto 12px}
+.sheet-x{width:40px;height:40px;border:0;border-radius:50%;background:none;color:var(--ink);font-size:20px;cursor:pointer}
+.page-bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;border-bottom:1px solid var(--line)}
+.page-bar b{font-size:16px}
+.sheet-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:16px 18px 24px}
+.sheet-foot{flex:none;display:flex;gap:8px;padding:10px 18px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:#fff}
+.sheet-foot .btn{flex:1}
+.sheet.dragging{transition:none}
+.sheet-del{display:block;margin:8px auto 4px;border:0;background:none;color:var(--warn);font-size:13px;padding:10px;cursor:pointer}
 .sheet h3{margin:0 0 14px;font-size:17px}
 .field{margin-bottom:14px}
 .field label{display:block;font-size:13px;font-weight:600;margin-bottom:6px}
@@ -185,8 +192,7 @@ details.more summary small{font-weight:400;color:var(--sub);font-size:12px;margi
   <button data-v="set"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>설정</button>
 </nav>
 
-<div class="sheet-bg" id="sheetBg"></div>
-<div class="sheet" id="sheet"><div class="grab"></div><div id="sheetBody"></div></div>
+<div class="sheet" id="sheet"><div class="page-bar"><button class="sheet-x" id="sheetX" aria-label="닫기">✕</button><b id="sheetTitle"></b><span style="width:40px"></span></div><div id="sheetBody" class="sheet-body"></div><div id="sheetFoot" class="sheet-foot hidden"></div></div>
 <div class="toast" id="toast"></div>
 <input type="file" id="fileCover" accept="image/*" class="hidden">
 <input type="file" id="fileImport" accept="application/json" class="hidden">
@@ -374,16 +380,21 @@ function renderSet(){
 }
 
 /* ---------- 시트 ---------- */
-function openSheet(html){
-  document.getElementById('sheetBody').innerHTML=html;
-  document.getElementById('sheetBg').style.display='block';document.body.classList.add('locked');
-  requestAnimationFrame(()=>document.getElementById('sheet').classList.add('open'));
+function openSheet(html,foot,title){
+  const sh=document.getElementById('sheet'),body=document.getElementById('sheetBody'),ft=document.getElementById('sheetFoot');
+  const wasOpen=sh.classList.contains('open');
+  document.getElementById('sheetTitle').textContent=title||'';
+  body.innerHTML=html;body.scrollTop=0;
+  ft.innerHTML=foot||'';ft.classList.toggle('hidden',!foot);
+  document.body.classList.add('locked');
+  if(!wasOpen){history.pushState({page:1},'');void sh.offsetWidth;sh.classList.add('open');}
 }
-function closeSheet(){
-  document.getElementById('sheet').classList.remove('open');
-  document.getElementById('sheetBg').style.display='none';document.body.classList.remove('locked');
-}
-document.getElementById('sheetBg').onclick=closeSheet;
+function hideSheet(){document.getElementById('sheet').classList.remove('open');document.body.classList.remove('locked');}
+// ✕ 버튼·저장 후 닫기: 뒤로가기 기록도 같이 정리
+function closeSheet(){if(!document.getElementById('sheet').classList.contains('open'))return;if(history.state&&history.state.page)history.back();else hideSheet();}
+window.addEventListener('popstate',()=>{if(document.getElementById('sheet').classList.contains('open'))hideSheet();});
+document.getElementById('sheetX').onclick=closeSheet;
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet();});
 
 function openDetail(id){
   const b=db.books.find(x=>x.id===id);if(!b)return;
@@ -405,11 +416,7 @@ function openDetail(id){
     ${b.memo?`<p class="note" style="font-size:13px;color:#374151;white-space:pre-wrap">${esc(b.memo)}</p>`:''}
     <div class="epctl"><b id="epTxt">${b.lastEp?b.lastEp+'장까지 읽음':'읽은 기록 없음'}</b>
       <button id="epM">−</button><button id="epP">+</button></div>
-    <div class="actions">
-      ${b.url?`<button class="btn" id="dOpen">이어서 읽기</button>`:''}
-      <button class="btn ghost" id="dEdit">수정</button>
-    </div>
-  `);
+  `,`${b.url?`<button class="btn" id="dOpen">이어서 읽기</button>`:''}<button class="btn ghost" id="dEdit">수정</button>`,'책 정보');
   const setEp=n=>{b.lastEp=Math.max(0,n);b.updatedAt=Date.now();b.readAt=Date.now();if(n>0&&isToday(b))b.seenOn=dayKey();save();document.getElementById('epTxt').textContent=b.lastEp?b.lastEp+'장까지 읽음':'읽은 기록 없음';render();};
   document.getElementById('epP').onclick=()=>setEp((b.lastEp||0)+1);
   document.getElementById('epM').onclick=()=>setEp((b.lastEp||0)-1);
@@ -424,7 +431,6 @@ function openEdit(id,pre){
   draftCover=b.cover||null;
   let st=b.status, days=[...(b.days||[])];
   openSheet(`
-    <h3>${id?'책 정보 수정':'새 책 등록'}</h3>
     ${id?'':`<div class="paste"><button class="btn" id="pBtn">📋 복사한 내용 붙여넣기</button>
       <input type="text" id="pTxt" placeholder="또는 공유 문구·링크를 여기에 붙여넣기">
       <p class="note" style="margin:6px 0 0">작품 앱에서 공유 → 복사한 뒤 누르면 구매처·제목·링크가 채워져요.</p></div>`}
@@ -444,9 +450,8 @@ function openEdit(id,pre){
     <div class="field"><label>태그 <small>· 쉼표로 구분</small></label><input type="text" id="fTags" value="${esc((b.tags||[]).join(', '))}" placeholder="예: 오피스물, 다정공"></div>
     <div class="field"><label>메모</label><textarea id="fMemo" rows="3">${esc(b.memo)}</textarea></div>
     </details>
-    <button class="btn block" id="fSave">${id?'저장':'서재에 등록'}</button>
-    ${id?'<button class="btn danger block" id="fDel" style="margin-top:8px">서재에서 삭제</button>':''}
-  `);
+    ${id?'<button class="sheet-del" id="fDel">서재에서 삭제</button>':''}
+  `,`<button class="btn" id="fSave">${id?'저장':'서재에 등록'}</button>`,id?'책 정보 수정':'새 책 등록');
   setupSuggest();
   setupPaste();
   document.querySelectorAll('#fSt button').forEach(x=>x.onclick=()=>{st=x.dataset.k;document.querySelectorAll('#fSt button').forEach(y=>y.classList.toggle('on',y===x));});
@@ -456,7 +461,7 @@ function openEdit(id,pre){
   document.getElementById('fSave').onclick=()=>{
     const title=document.getElementById('fTitle').value.trim();
     if(!id&&title){const k=workKey({title,platform:document.getElementById('fPlat').value});
-      const ex=db.books.find(x=>workKey(x)===k);if(ex){closeSheet();openDetail(ex.id);toast('이미 서재에 있는 작품이에요');return;}}
+      const ex=db.books.find(x=>workKey(x)===k);if(ex){openDetail(ex.id);toast('이미 서재에 있는 작품이에요');return;}}
     if(!title){toast('제목을 입력해 주세요');return;}
     let url=document.getElementById('fUrl').value.trim();
     if(url&&!/^https?:\/\//i.test(url))url='https://'+url;
