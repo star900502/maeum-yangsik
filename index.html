@@ -146,6 +146,10 @@ details.more summary small{font-weight:400;color:var(--sub);font-size:12px;margi
 .tut-dots span{width:6px;height:6px;border-radius:3px;background:#d1d5db;transition:.2s}
 .tut-dots span.on{width:18px;background:var(--accent)}
 .tut-nav{display:flex;gap:8px}.tut-nav .btn{flex:1}
+.shelf-bar{display:flex;align-items:flex-start;gap:8px}
+.shelf-bar .chips{flex:1;min-width:0}
+.plat-sel{flex:none;width:auto;border:1px solid var(--line);background:#fff;border-radius:16px;padding:6px 10px;font-size:13px;margin-top:2px;max-width:120px}
+.plat-sel.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(29,33,41,.92);color:#fff;padding:10px 16px;border-radius:20px;font-size:13px;z-index:40;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 .hidden{display:none!important}
@@ -189,7 +193,7 @@ const DAYS=['일','월','화','수','목','금','토'];
 const PALETTE=['#3b4a6b','#5b3a4a','#2f5d50','#6b4f2f','#44406b','#2d4f6b','#6b2f3a','#4a5a2f','#3a3a3a','#5a4a6b'];
 
 let db=load();
-let view='home', shelfFilter='all', shelfQuery='';
+let view='home', shelfFilter='all', shelfQuery='', shelfPlat='';
 
 function load(){
   try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.books)return d;}catch(e){}
@@ -269,19 +273,27 @@ function renderShelf(){
     el.innerHTML=`
     <div class="search"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="q" type="search" placeholder="서재에서 검색 (제목, 저자, 태그)" autocomplete="off"></div>
-    <div class="chips" id="shelfChips"></div>
+    <div class="shelf-bar"><div class="chips" id="shelfChips"></div><select id="shelfPlat" class="plat-sel"></select></div>
     <div id="shelfList"></div>`;
     const qi=el.querySelector('#q');qi.value=shelfQuery;
     qi.addEventListener('input',e=>{shelfQuery=e.target.value;renderShelfList();});
   }
   el.querySelector('#shelfChips').innerHTML=filters.map(([k,v])=>`<button class="chip ${shelfFilter===k?'on':''}" data-f="${k}">${v}</button>`).join('');
   el.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{shelfFilter=c.dataset.f;renderShelf();});
+  // 구매처 고르기: 내 서재에 있는 구매처만 보여줘요
+  const plats=PLATFORMS.filter(p=>db.books.some(b=>b.platform===p));
+  if(shelfPlat&&!plats.includes(shelfPlat))shelfPlat='';
+  const ps=el.querySelector('#shelfPlat');
+  ps.innerHTML=`<option value="">모든 구매처</option>`+plats.map(p=>`<option ${shelfPlat===p?'selected':''}>${p}</option>`).join('');
+  ps.classList.toggle('on',!!shelfPlat);
+  ps.onchange=()=>{shelfPlat=ps.value;ps.classList.toggle('on',!!shelfPlat);renderShelfList();};
   renderShelfList();
 }
 function renderShelfList(){
   let list=db.books.slice();
   if(shelfFilter==='today')list=list.filter(isToday);
   else if(shelfFilter!=='all')list=list.filter(b=>b.status===shelfFilter);
+  if(shelfPlat)list=list.filter(b=>b.platform===shelfPlat);
   const q=shelfQuery.replace(/\s+/g,'').toLowerCase();
   if(q)list=list.filter(b=>[b.title,b.alias,b.author,b.platform,...(b.tags||[])].join('').replace(/\s+/g,'').toLowerCase().includes(q));
   list.sort((a,b)=>(b.readAt||b.createdAt||0)-(a.readAt||a.createdAt||0));
