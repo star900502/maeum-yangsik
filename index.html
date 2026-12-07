@@ -18,6 +18,11 @@
   --serif:"Noto Serif KR","Nanum Myeongjo","Batang",serif;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body.locked{overflow:hidden}
+button,a,.book,.chip{touch-action:manipulation}
+.grid .book{content-visibility:auto;contain-intrinsic-size:auto 200px}
+.shelf,.chips{-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
 html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,"Apple SD Gothic Neo","Pretendard","Malgun Gothic",sans-serif;font-size:15px}
 button,input,select,textarea{font:inherit;color:inherit}
 header{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--line);padding:calc(env(safe-area-inset-top) + 10px) 16px 10px;display:flex;align-items:center;gap:8px}
@@ -45,7 +50,8 @@ h2 small{font-weight:400;color:var(--sub);font-size:13px;margin-left:6px}
 .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 12px}
 @media(min-width:560px){.grid{grid-template-columns:repeat(4,1fr)}}
 .book{cursor:pointer}
-.cover{aspect-ratio:3/4.3;border-radius:4px 8px 8px 4px;overflow:hidden;position:relative;box-shadow:0 2px 6px rgba(0,0,0,.12),inset 4px 0 0 rgba(0,0,0,.08);background:#ccc}
+.cover{aspect-ratio:3/4.3;border-radius:4px 8px 8px 4px;overflow:hidden;position:relative;box-shadow:0 1px 3px rgba(0,0,0,.14);background:#ccc;transform:translateZ(0)}
+.cover:after{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:rgba(0,0,0,.08);pointer-events:none}
 .cover img{width:100%;height:100%;object-fit:cover;display:block}
 .cover .gen{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:space-between;padding:12px 10px 10px 14px;color:#fff}
 .cover .gen .t{font-family:var(--serif);font-weight:700;font-size:14px;line-height:1.3;word-break:keep-all}
@@ -80,7 +86,7 @@ h2 small{font-weight:400;color:var(--sub);font-size:13px;margin-left:6px}
 .switch input:checked+span:before{transform:translateX(18px)}
 /* sheet */
 .sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:20;display:none}
-.sheet{position:fixed;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;background:#fff;border-radius:18px 18px 0 0;z-index:21;padding:8px 18px calc(20px + env(safe-area-inset-bottom));transform:translateY(100%);transition:transform .25s;max-width:720px;margin:0 auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-height:92vh;max-height:92dvh;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;will-change:transform;background:#fff;border-radius:18px 18px 0 0;z-index:21;padding:8px 18px calc(20px + env(safe-area-inset-bottom));transform:translateY(100%);transition:transform .25s;max-width:720px;margin:0 auto}
 .sheet.open{transform:none}
 .sheet .grab{width:40px;height:4px;background:#d1d5db;border-radius:2px;margin:4px auto 12px}
 .sheet h3{margin:0 0 14px;font-size:17px}
@@ -223,7 +229,7 @@ function updateBadge(){
 function coverHTML(b,opt={}){
   const useImg=b.cover&&!S().hideCovers;
   const badge=opt.badge&&isUnread(b)?'<span class="badge">NEW</span>':'';
-  if(useImg)return `<div class="cover"><img src="${b.cover}" alt="">${badge}</div>`;
+  if(useImg)return `<div class="cover"><img src="${coverURL(b.cover)}" alt="" loading="lazy" decoding="async" width="240" height="344">${badge}</div>`;
   const col=PALETTE[hash(b.id||'x')%PALETTE.length];
   return `<div class="cover"><div class="gen" style="background:${col}"><span class="t">${esc(shownTitle(b))}</span><span class="a">${esc(b.author||'마음의 양식')}</span></div>${badge}</div>`;
 }
@@ -233,7 +239,21 @@ function bookHTML(b,badge){
 }
 
 /* ---------- 화면 ---------- */
+/* 표지 이미지: 긴 데이터 대신 짧은 주소로 한 번만 만들어 재사용 (스크롤 가볍게) */
+const _cov=new Map();
+function coverURL(data){
+  if(!data||!data.startsWith('data:'))return data||'';
+  let u=_cov.get(data);if(u)return u;
+  try{const [h,b64]=data.split(',');const bin=atob(b64),arr=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);
+    u=URL.createObjectURL(new Blob([arr],{type:(h.match(/data:([^;]+)/)||[])[1]||'image/jpeg'}));}catch(e){u=data;}
+  _cov.set(data,u);return u;
+}
+/* 바뀐 게 없으면 다시 그리지 않기 */
+let _lastSig='';
+const viewSig=()=>[view,shelfFilter,shelfPlat,dayKey(),db.books.length,db.books.reduce((m,b)=>Math.max(m,b.updatedAt||b.createdAt||0,b.readAt||0),0),JSON.stringify(db.settings)].join('|');
+function renderIfChanged(){if(viewSig()!==_lastSig)render();else updateBadge();}
 function render(){
+  _lastSig=viewSig();
   updateBadge();
   document.querySelectorAll('nav.tabs button').forEach(x=>x.classList.toggle('on',x.dataset.v===view));
   ['home','shelf','set'].forEach(v=>document.getElementById('v-'+v).classList.toggle('hidden',v!==view));
@@ -356,18 +376,18 @@ function renderSet(){
 /* ---------- 시트 ---------- */
 function openSheet(html){
   document.getElementById('sheetBody').innerHTML=html;
-  document.getElementById('sheetBg').style.display='block';
+  document.getElementById('sheetBg').style.display='block';document.body.classList.add('locked');
   requestAnimationFrame(()=>document.getElementById('sheet').classList.add('open'));
 }
 function closeSheet(){
   document.getElementById('sheet').classList.remove('open');
-  document.getElementById('sheetBg').style.display='none';
+  document.getElementById('sheetBg').style.display='none';document.body.classList.remove('locked');
 }
 document.getElementById('sheetBg').onclick=closeSheet;
 
 function openDetail(id){
   const b=db.books.find(x=>x.id===id);if(!b)return;
-  const realCover=b.cover?`<div class="cover"><img src="${b.cover}" alt=""></div>`:coverHTML(b);
+  const realCover=b.cover?`<div class="cover"><img src="${coverURL(b.cover)}" alt="" decoding="async"></div>`:coverHTML(b);
   openSheet(`
     <div class="detail-top">${realCover}
       <div class="info">
@@ -764,7 +784,7 @@ render();
 if(!S().tutorialDone)showTutorial();
 syncNow();
 if(new URLSearchParams(location.search).get('v')==='today'){history.replaceState(null,'',location.pathname);view='shelf';shelfFilter='today';render();}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){render();syncNow();}else updateBadge();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){renderIfChanged();syncNow();}else updateBadge();});
 /* 안드로이드 공유 메뉴로 들어온 경우 */
 (()=>{const q=new URLSearchParams(location.search);if(!['title','text','url'].some(k=>q.get(k)))return;
   const raw=[q.get('title'),q.get('text'),q.get('url')].filter(Boolean).join('\n');
